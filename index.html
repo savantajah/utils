@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Utils</title>
+<style>
+  :root { --bg: #f7f7f5; --card: #ffffff; --text: #1f1f1f; --muted: #6b6b6b; --border: #e2e2de; --border-strong: #c8c8c2; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #191919; --card: #232323; --text: #ececec; --muted: #9a9a9a; --border: #333333; --border-strong: #4a4a4a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; background: var(--bg); color: var(--text); font-family: "Segoe UI", system-ui, -apple-system, sans-serif; }
+  main { max-width: 480px; margin: 0 auto; }
+  h1 { font-size: 22px; font-weight: 500; margin: 0 0 20px; }
+  a.tool {
+    display: block; padding: 14px 16px; margin-bottom: 8px; text-decoration: none; color: var(--text);
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+  }
+  a.tool:hover { border-color: var(--border-strong); }
+  .name { font-size: 16px; font-weight: 500; }
+  .desc { font-size: 14px; color: var(--muted); margin-top: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Utils</h1>
+  <a class="tool" href="standup/">
+    <div class="name">Stand-up tracker</div>
+    <div class="desc">Track who has spoken and pick who goes next.</div>
+  </a>
+</main>
+</body>
+</html>

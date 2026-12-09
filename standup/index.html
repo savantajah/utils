@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stand-up tracker</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --card: #ffffff; --text: #1f1f1f; --muted: #6b6b6b;
+    --border: #e2e2de; --border-strong: #c8c8c2;
+    --done-bg: #eaf3de; --done-text: #3b6d11; --accent: #378add; --danger: #a32d2d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #191919; --card: #232323; --text: #ececec; --muted: #9a9a9a;
+      --border: #333333; --border-strong: #4a4a4a;
+      --done-bg: #1f3310; --done-text: #97c459; --accent: #85b7eb; --danger: #f09595;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px; background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif; font-size: 16px;
+  }
+  main { max-width: 480px; margin: 0 auto; }
+  h1 { font-size: 22px; font-weight: 500; margin: 0 0 4px; }
+  .date { color: var(--muted); font-size: 14px; margin-bottom: 20px; }
+  .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 20px; }
+  .stat { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+  .stat .label { font-size: 13px; color: var(--muted); }
+  .stat .value { font-size: 22px; font-weight: 500; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row {
+    display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin-bottom: 8px;
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    cursor: pointer; user-select: none;
+  }
+  .row:hover { border-color: var(--border-strong); }
+  .row.done { background: var(--done-bg); }
+  .row.done .name { color: var(--done-text); text-decoration: line-through; }
+  .row.next { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .tick {
+    width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--border-strong);
+    flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 13px;
+  }
+  .row.done .tick { background: var(--done-text); border-color: var(--done-text); color: var(--card); }
+  .name { flex: 1; }
+  .badge { font-size: 12px; color: var(--accent); }
+  .remove { border: none; background: none; color: var(--muted); font-size: 18px; cursor: pointer; padding: 0 4px; }
+  .remove:hover { color: var(--danger); }
+  .add { display: flex; gap: 8px; margin: 16px 0 4px; }
+  input {
+    flex: 1; height: 38px; padding: 0 10px; font: inherit; color: var(--text);
+    background: var(--card); border: 1px solid var(--border-strong); border-radius: 8px;
+  }
+  button.btn {
+    height: 38px; padding: 0 14px; font: inherit; font-size: 15px; color: var(--text);
+    background: var(--card); border: 1px solid var(--border-strong); border-radius: 8px; cursor: pointer;
+  }
+  button.btn:hover { border-color: var(--text); }
+  button.primary { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .empty {
+    padding: 16px; border: 1px dashed var(--border-strong); border-radius: 10px;
+    color: var(--muted); font-size: 14px; line-height: 1.5; text-align: center;
+  }
+  .error { color: var(--danger); font-size: 13px; min-height: 18px; margin-bottom: 8px; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .hint { color: var(--muted); font-size: 13px; margin-top: 20px; line-height: 1.6; }
+  kbd { border: 1px solid var(--border-strong); border-radius: 4px; padding: 0 5px; font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Stand-up tracker</h1>
+  <div class="date" id="date"></div>
+
+  <div class="stats">
+    <div class="stat"><div class="label">Spoken</div><div class="value" id="cDone">0</div></div>
+    <div class="stat"><div class="label">Still to go</div><div class="value" id="cLeft">0</div></div>
+    <div class="stat"><div class="label">Up next</div><div class="value" id="cNext">-</div></div>
+  </div>
+
+  <div id="list"></div>
+
+  <div class="add">
+    <input id="newName" type="text" placeholder="Add a name" aria-label="Add a name">
+    <button class="btn" id="addBtn">Add</button>
+  </div>
+  <div class="error" id="err"></div>
+
+  <div class="actions">
+    <button class="btn primary" id="pickBtn">Pick next</button>
+    <button class="btn" id="resetBtn">Reset</button>
+  </div>
+
+  <p class="hint">
+    Click a name when that person has spoken. "Pick next" chooses at random from whoever is left.<br>
+    Shortcuts: <kbd>N</kbd> pick next, <kbd>Enter</kbd> mark "up next" as spoken, <kbd>R</kbd> reset.<br>
+    Your team list is saved in this browser. Ticks clear automatically each new day.
+  </p>
+</main>
+
+<script>
+  const KEY = 'standupTracker.v1';
+  const today = new Date().toISOString().slice(0, 10);
+
+  let state = {
+    day: today,
+    next: null,
+    people: []
+  };
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY));
+    if (saved && Array.isArray(saved.people)) state = saved;
+  } catch (e) {}
+
+  if (state.day !== today) {
+    state.people.forEach(p => p.done = false);
+    state.next = null;
+    state.day = today;
+  }
+
+  function sortPeople() {
+    const nextPerson = state.next !== null ? state.people[state.next] : null;
+    state.people.sort((a, b) => a.name.localeCompare(b.name, 'en-GB', { sensitivity: 'base' }));
+    state.next = nextPerson ? state.people.indexOf(nextPerson) : null;
+    if (state.next === -1) state.next = null;
+  }
+
+  sortPeople();
+
+  const $ = id => document.getElementById(id);
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} };
+
+  $('date').textContent = new Date().toLocaleDateString('en-GB', {
+    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+  });
+
+  function render() {
+    const list = $('list');
+    list.innerHTML = '';
+    if (!state.people.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = 'Add your team below. The list is saved in this browser, so you only need to do it once.';
+      list.appendChild(empty);
+    }
+    state.people.forEach((p, i) => {
+      const row = document.createElement('div');
+      const isNext = state.next === i && !p.done;
+      row.className = 'row' + (p.done ? ' done' : '') + (isNext ? ' next' : '');
+
+      const tick = document.createElement('span');
+      tick.className = 'tick';
+      tick.textContent = p.done ? '✓' : '';
+
+      const name = document.createElement('span');
+      name.className = 'name';
+      name.textContent = p.name;
+
+      row.append(tick, name);
+
+      if (isNext) {
+        const badge = document.createElement('span');
+        badge.className = 'badge';
+        badge.textContent = 'Up next';
+        row.append(badge);
+      }
+
+      const remove = document.createElement('button');
+      remove.className = 'remove';
+      remove.textContent = '×';
+      remove.title = 'Remove ' + p.name;
+      remove.setAttribute('aria-label', 'Remove ' + p.name);
+      remove.onclick = e => {
+        e.stopPropagation();
+        state.people.splice(i, 1);
+        if (state.next === i) state.next = null;
+        else if (state.next > i) state.next--;
+        save(); render();
+      };
+      row.append(remove);
+
+      row.onclick = () => toggle(i);
+      list.appendChild(row);
+    });
+
+    const done = state.people.filter(p => p.done).length;
+    const left = state.people.length - done;
+    $('cDone').textContent = done;
+    $('cLeft').textContent = left;
+    const nextPerson = state.next !== null && state.people[state.next] && !state.people[state.next].done
+      ? state.people[state.next].name : null;
+    $('cNext').textContent = nextPerson || (state.people.length && left === 0 ? 'All done' : '-');
+  }
+
+  function toggle(i) {
+    const p = state.people[i];
+    p.done = !p.done;
+    if (p.done && state.next === i) state.next = null;
+    save(); render();
+  }
+
+  function pickNext() {
+    const remaining = state.people.map((p, i) => p.done ? -1 : i).filter(i => i >= 0);
+    if (!remaining.length) { $('err').textContent = 'Everyone has spoken. Reset to start again.'; return; }
+    $('err').textContent = '';
+    const pool = remaining.length > 1 ? remaining.filter(i => i !== state.next) : remaining;
+    state.next = pool[Math.floor(Math.random() * pool.length)];
+    save(); render();
+  }
+
+  function reset() {
+    state.people.forEach(p => p.done = false);
+    state.next = null;
+    $('err').textContent = '';
+    save(); render();
+  }
+
+  function add() {
+    const v = $('newName').value.trim();
+    if (!v) { $('err').textContent = 'Enter a name first'; return; }
+    state.people.push({ name: v, done: false });
+    sortPeople();
+    $('newName').value = '';
+    $('err').textContent = '';
+    save(); render();
+  }
+
+  $('pickBtn').onclick = pickNext;
+  $('resetBtn').onclick = reset;
+  $('addBtn').onclick = add;
+  $('newName').addEventListener('keydown', e => { if (e.key === 'Enter') add(); });
+  $('newName').addEventListener('input', () => $('err').textContent = '');
+
+  document.addEventListener('keydown', e => {
+    if (e.target.tagName === 'INPUT') return;
+    const k = e.key.toLowerCase();
+    if (k === 'n') pickNext();
+    else if (k === 'r') reset();
+    else if (e.key === 'Enter' && state.next !== null && state.people[state.next] && !state.people[state.next].done) toggle(state.next);
+  });
+
+  render();
+</script>
+</body>
+</html>
