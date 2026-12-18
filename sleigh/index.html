@@ -38,7 +38,8 @@
 // ---------- setup ----------
 const W = 480, H = 720, TAU = Math.PI * 2;
 const cv = document.getElementById('c');
-const ctx = cv.getContext('2d');
+const screenCtx = cv.getContext('2d');
+let ctx = screenCtx;   // swapped briefly to draw the share image off-screen
 let scale = 1, dpr = 1;
 function resize() {
   dpr = window.devicePixelRatio || 1;
@@ -145,14 +146,36 @@ addEventListener('keydown', e => {
   keys[k] = true;
 });
 addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
-function toLogicalX(e) { const r = cv.getBoundingClientRect(); return (e.clientX - r.left) / r.width * W; }
+function toLogical(e) {
+  const r = cv.getBoundingClientRect();
+  return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H };
+}
+// The "Copy score image" button on the end screens, in game coordinates
+function shareBtn() {
+  if (mode === 'over') return { x: W / 2 - 130, y: 452, w: 260, h: 44 };
+  if (mode === 'win') return { x: W / 2 - 130, y: 478, w: 260, h: 44 };
+  return null;
+}
+function inShareBtn(p) {
+  const b = shareBtn();
+  return !!b && p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+}
+let shareHover = false;
 cv.addEventListener('pointerdown', e => {
   audio();
-  pointerActive = true; pointerX = toLogicalX(e);
+  const lp = toLogical(e);
+  if (inShareBtn(lp)) return;   // handled on click, which browsers trust for clipboard access
+  pointerActive = true; pointerX = lp.x;
   try { cv.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
   onAdvance();
 });
-cv.addEventListener('pointermove', e => { if (pointerActive) pointerX = toLogicalX(e); });
+cv.addEventListener('click', e => { if (inShareBtn(toLogical(e))) shareScore(); });
+cv.addEventListener('pointermove', e => {
+  const lp = toLogical(e);
+  if (pointerActive) pointerX = lp.x;
+  shareHover = inShareBtn(lp);
+  cv.style.cursor = shareHover ? 'pointer' : '';
+});
 const endPointer = () => { pointerActive = false; pointerX = null; };
 cv.addEventListener('pointerup', endPointer);
 cv.addEventListener('pointercancel', endPointer);
@@ -168,6 +191,7 @@ function onKey(k) {
     if (mode === 'play') mode = 'paused'; else if (mode === 'paused') mode = 'play';
   } else if (k === 'm') muted = !muted;
   else if (k === 'r' && (mode === 'over' || mode === 'win' || mode === 'paused')) newGame();
+  else if (k === 'c' && (mode === 'over' || mode === 'win')) shareScore();
 }
 
 // ---------- spawning ----------
@@ -673,14 +697,129 @@ function drawStats(y) {
   ];
   lines.forEach((l, i) => txt(l, W / 2, y + i * 24, 14, '#cfe0ff', 'center', '500'));
 }
+function drawShareBtn() {
+  const b = shareBtn(); if (!b) return;
+  ctx.fillStyle = shareHover ? '#ffe39a' : '#ffd166';
+  rrect(b.x, b.y, b.w, b.h, b.h / 2); ctx.fill();
+  txt('Copy score image  (C)', b.x + b.w / 2, b.y + b.h / 2 + 1, 16, '#0b1630', 'center', '800');
+}
 function drawOver() {
-  panel(150, 420);
+  panel(150, 430);
   txt('BUILD FAILED', W / 2, 200, 40, '#ff5a5f', 'center', '900');
   txt('Score ' + Math.floor(G.score), W / 2, 250, 26, '#ffffff', 'center', '800');
   txt(G.newBest ? 'New personal best!' : 'Best: ' + hi, W / 2, 282, 15, '#ffd166', 'center', '700');
   drawStats(330);
-  if (Math.floor(T * 2) % 2 === 0) txt('Space or tap to try again', W / 2, 480, 17, '#ffd166', 'center', '800');
-  txt('Reverting to last known good state...', W / 2, 530, 12, '#7f93ba', 'center', '500');
+  drawShareBtn();
+  if (Math.floor(T * 2) % 2 === 0) txt('Space or tap to try again', W / 2, 526, 17, '#ffd166', 'center', '800');
+  txt('Reverting to last known good state...', W / 2, 556, 12, '#7f93ba', 'center', '500');
+}
+
+// ---------- share image ----------
+const SHARE_W = 1200, SHARE_H = 630;
+const PAGES_URL = 'savantajah.github.io/utils/sleigh/';
+function shareUrl() {
+  const local = location.protocol === 'file:' || /^(localhost|127\.|\[::1\])/.test(location.hostname);
+  return local ? PAGES_URL : (location.host + location.pathname).replace(/index\.html$/, '');
+}
+function drawShareImage() {
+  const won = mode === 'win', s = G.stats;
+  // snowy background with soft bumps
+  const g = ctx.createLinearGradient(0, 0, 0, SHARE_H);
+  g.addColorStop(0, '#e4eefa'); g.addColorStop(1, '#c8daf1');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, SHARE_W, SHARE_H);
+  for (let i = 0; i < 26; i++) {
+    const fx = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1, fy = Math.abs(Math.sin(i * 78.233) * 12543.21) % 1;
+    const x = 20 + fx * (SHARE_W - 40), y = 20 + fy * (SHARE_H - 40);
+    ell(x, y, 30, 7, 'rgba(150,175,215,.25)'); ell(x - 4, y - 2, 24, 5, 'rgba(255,255,255,.55)');
+  }
+  // scene on the right, using the game's own art at 1.4x
+  ctx.save(); ctx.translate(650, 0); ctx.scale(1.4, 1.4);
+  drawTree(40, 80); drawTree(360, 60); drawTree(48, 340); drawTree(370, 310);
+  drawPresent(120, 290, '#d0312d', '#ffd166'); drawPresent(330, 230, '#7b3fb5', '#ffd166');
+  drawGold(250, 345, T); drawCoffee(95, 400, T); drawRock(150, 395); drawRock(192, 395);
+  if (won) {
+    for (let i = 0; i < 14; i++) {
+      drawSpark(60 + (i * 97) % 330, 40 + (i * 53) % 160, 4 + (i % 3) * 2, ['#ffd166', '#ff8fab', '#4cd07d', '#2b6cb0'][i % 4]);
+    }
+    drawPlayer({ x: 190, y: 230, inv: 0, shield: 0, tilt: 0.2 });
+  } else {
+    drawBoss({ x: 250, y: 120, r: 50, state: 'lunge', rot: 0.8 });
+    drawPlayer({ x: 185, y: 240, inv: 0, shield: 0, tilt: -0.6 });
+    for (let i = 0; i < 5; i++) drawSpark(185 + Math.cos(i * 1.26) * 30, 222 + Math.sin(i * 1.26) * 12, 5, '#ffd166');
+  }
+  ctx.restore();
+  // snowflakes
+  for (let i = 0; i < 90; i++) {
+    const fx = Math.abs(Math.sin(i * 3.17 + 1) * 9134.7) % 1, fy = Math.abs(Math.sin(i * 7.91 + 2) * 4171.3) % 1;
+    const r = 1.2 + (Math.abs(Math.sin(i * 1.7)) % 1) * 2.4;
+    circ(fx * SHARE_W, fy * SHARE_H, r + 0.8, 'rgba(120,150,200,.25)'); circ(fx * SHARE_W, fy * SHARE_H, r, '#ffffff');
+  }
+  // result panel on the left
+  ctx.fillStyle = 'rgba(11,22,48,.94)'; rrect(44, 44, 600, 542, 24); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,209,102,.7)'; ctx.lineWidth = 3; ctx.stroke();
+  const cx = 344;
+  txt('SLEIGH THE BACKLOG', cx, 100, 26, '#ffd166', 'center', '800');
+  if (won) txt('SHIPPED FOR CHRISTMAS!', cx, 158, 38, '#ffffff', 'center', '900');
+  else txt('BUILD FAILED', cx, 158, 56, '#ff5a5f', 'center', '900');
+  txt('Score', cx, 222, 22, '#9fb3d9', 'center', '600');
+  txt(Math.floor(G.score).toLocaleString('en-GB'), cx, 280, 84, '#ffffff', 'center', '900');
+  const reached = won && !G.endless ? 'All 5 sprints shipped'
+    : 'Reached Sprint ' + (G.sprint + 1) + ': ' + sprintInfo(G.sprint).name;
+  txt(reached, cx, 342, 22, '#ffd166', 'center', '700');
+  txt('Presents ' + s.presents + '    Sprints shipped ' + s.shipped + '    Merge conflicts ' + s.conflicts,
+    cx, 396, 19, '#cfe0ff', 'center', '500');
+  txt('Flaky tests passed ' + s.flaky + '    Coffees ' + s.coffees, cx, 428, 19, '#cfe0ff', 'center', '500');
+  ctx.fillStyle = '#ffd166'; rrect(cx - 130, 470, 260, 52, 26); ctx.fill();
+  txt('Can you beat it?', cx, 497, 22, '#0b1630', 'center', '800');
+  txt(shareUrl(), cx, 553, 18, '#9fb3d9', 'center', '600');
+  if (G.newBest) {
+    ctx.save(); ctx.translate(560, 232); ctx.rotate(0.22);
+    ctx.fillStyle = '#d0312d'; rrect(-62, -20, 124, 40, 10); ctx.fill();
+    txt('NEW BEST!', 0, 1, 20, '#ffffff', 'center', '900');
+    ctx.restore();
+  }
+}
+function makeShareCanvas() {
+  const c = document.createElement('canvas');
+  c.width = SHARE_W; c.height = SHARE_H;
+  ctx = c.getContext('2d');
+  try { drawShareImage(); } finally { ctx = screenCtx; }
+  return c;
+}
+let toast = null;
+function showToast(text) { toast = { text, until: T + 2.6 }; }
+function downloadImage(blobPromise) {
+  blobPromise.then(b => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(b);
+    a.download = 'sleigh-the-backlog-score.png';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    showToast('Saved as an image file instead');
+  }).catch(() => showToast('Sorry, could not create the image'));
+}
+function shareScore() {
+  if (mode !== 'over' && mode !== 'win') return;
+  const c = makeShareCanvas();
+  const blobPromise = new Promise((resolve, reject) =>
+    c.toBlob(b => b ? resolve(b) : reject(new Error('toBlob failed')), 'image/png'));
+  // Passing the promise straight to ClipboardItem keeps this inside the click, which Safari requires
+  if (window.isSecureContext && navigator.clipboard && navigator.clipboard.write && window.ClipboardItem) {
+    navigator.clipboard.write([new ClipboardItem({ 'image/png': blobPromise })])
+      .then(() => { showToast('Copied! Paste it into Teams or a chat'); sfx.pickup(); })
+      .catch(() => downloadImage(blobPromise));
+  } else {
+    downloadImage(blobPromise);
+  }
+}
+function drawToast() {
+  if (!toast || T > toast.until) return;
+  ctx.globalAlpha = clamp((toast.until - T) * 3, 0, 1);
+  ctx.font = '700 15px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  const w = ctx.measureText(toast.text).width + 36;
+  ctx.fillStyle = '#1f8a4c'; rrect(W / 2 - w / 2, H - 76, w, 40, 20); ctx.fill();
+  txt(toast.text, W / 2, H - 55, 15, '#ffffff', 'center', '700');
+  ctx.globalAlpha = 1;
 }
 function drawWin() {
   panel(110, 500);
@@ -690,8 +829,9 @@ function drawWin() {
   txt('Score ' + Math.floor(G.score), W / 2, 285, 26, '#ffffff', 'center', '800');
   txt(G.newBest ? 'New personal best!' : 'Best: ' + hi, W / 2, 315, 15, '#ffd166', 'center', '700');
   drawStats(360);
-  if (Math.floor(T * 2) % 2 === 0) txt('Space or tap: keep going (overtime)', W / 2, 510, 16, '#ffd166', 'center', '800');
-  txt('R to start again', W / 2, 540, 13, '#9fb3d9', 'center', '600');
+  drawShareBtn();
+  if (Math.floor(T * 2) % 2 === 0) txt('Space or tap: keep going (overtime)', W / 2, 552, 16, '#ffd166', 'center', '800');
+  txt('R to start again', W / 2, 580, 13, '#9fb3d9', 'center', '600');
   for (let i = 0; i < 3; i++) drawSpark(70 + i * 170, 130 + Math.sin(T * 3 + i) * 6, 6 + Math.sin(T * 6 + i) * 2, '#ffd166');
 }
 
@@ -729,6 +869,7 @@ function draw() {
     if (mode === 'over') drawOver();
     if (mode === 'win') drawWin();
   }
+  drawToast();
 }
 
 // ---------- loop ----------
@@ -743,7 +884,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // Handy for debugging in the console: __sleigh.G.sprintT = 999 skips to the boss.
-window.__sleigh = { get G() { return G; }, get mode() { return mode; }, start: newGame };
+window.__sleigh = { get G() { return G; }, get mode() { return mode; }, start: newGame, shareCanvas: makeShareCanvas };
 })();
 </script>
 </body>
