@@ -5,6 +5,7 @@ Small single-page tools, published with GitHub Pages.
 | Tool | Folder |
 | --- | --- |
 | Stand-up tracker | [`standup/`](standup/) |
+| Sleigh the Backlog (game) | [`sleigh/`](sleigh/) |
 
 ## Adding a tool
 
